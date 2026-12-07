@@ -14,7 +14,7 @@
 #
 # templateVersion: 12
 # toolchains: rust@stable
-# environment: 1e19935e906a
+# environment: 53f59b5c3ab0
 # project: cmwzaezro000evu39kcb78wo9
 # ============================================================================
 name: QuikPilot
@@ -77,7 +77,7 @@ jobs:
     # QUIKTR-3271 - the Services of QuikPilot's Environment settings: throwaway containers for this job only, reached on localhost.
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
