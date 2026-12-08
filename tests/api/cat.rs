@@ -189,6 +189,141 @@ async fn get_cats_route_pagination_limits(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn get_cats_route_small_limit_returns_requested_count(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+
+    for i in 0..7 {
+        Cat::create(&app.db, user.user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(app.url("/v1/cats?limit=5"))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Body:
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert_eq!(body.len(), 5, "Should return five cats");
+}
+
+#[sqlx::test]
+async fn get_cats_route_small_limit_reported_in_pagination_header(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+
+    for i in 0..7 {
+        Cat::create(&app.db, user.user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(app.url("/v1/cats?limit=5"))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Response pagination headers:
+    let headers = response.headers();
+    assert_eq!(headers.get("X-Pagination-Limit").unwrap(), "5");
+}
+
+#[sqlx::test]
+async fn get_cats_route_oversized_limit_caps_cats_at_100(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+
+    for i in 0..150 {
+        Cat::create(&app.db, user.user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(app.url("/v1/cats?limit=100000"))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Body:
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert_eq!(body.len(), 100, "Should return at most 100 cats");
+}
+
+#[sqlx::test]
+async fn get_cats_route_oversized_limit_reported_as_100_in_header(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+
+    for i in 0..150 {
+        Cat::create(&app.db, user.user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(app.url("/v1/cats?limit=100000"))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Response pagination headers:
+    let headers = response.headers();
+    assert_eq!(headers.get("X-Pagination-Limit").unwrap(), "100");
+}
+
+#[sqlx::test]
+async fn get_cats_route_zero_limit_reported_as_0_in_header(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+
+    for i in 0..7 {
+        Cat::create(&app.db, user.user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(app.url("/v1/cats?limit=0"))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Response pagination headers:
+    let headers = response.headers();
+    assert_eq!(headers.get("X-Pagination-Limit").unwrap(), "0");
+}
+
+#[sqlx::test]
 async fn put_cat_route(db: PgPool) {
     let app = TestApp::spawn(db).await;
     let user = app.create_user("nico@test.com").await;
