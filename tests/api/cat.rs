@@ -378,3 +378,80 @@ async fn cat_routes_reject_tokens_of_locked_and_removed_users(db: PgPool) {
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+async fn seed_cats(app: &TestApp, user_id: uuid::Uuid, count: usize) {
+    for i in 0..count {
+        Cat::create(&app.db, user_id, &format!("Cat {i}"))
+            .await
+            .unwrap();
+    }
+}
+
+async fn list_cats_with_limit(app: &TestApp, token: &str, limit: u64) -> reqwest::Response {
+    reqwest::Client::new()
+        .get(app.url(&format!("/v1/cats?limit={limit}")))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn cat_list_honours_small_requested_limit(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+    seed_cats(&app, user.user_id, 7).await;
+
+    let response = list_cats_with_limit(&app, &token, 5).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers().get("X-Pagination-Limit").unwrap(), "5");
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert_eq!(body.len(), 5, "Should return the requested limit of cats");
+}
+
+#[sqlx::test]
+async fn cat_list_honours_limit_of_exactly_100(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+    seed_cats(&app, user.user_id, 120).await;
+
+    let response = list_cats_with_limit(&app, &token, 100).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers().get("X-Pagination-Limit").unwrap(), "100");
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert_eq!(body.len(), 100, "Should return 100 cats");
+}
+
+#[sqlx::test]
+async fn cat_list_caps_huge_requested_limit_at_100(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+    seed_cats(&app, user.user_id, 150).await;
+
+    let response = list_cats_with_limit(&app, &token, 100000).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers().get("X-Pagination-Limit").unwrap(), "100");
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert_eq!(body.len(), 100, "Should return no more than 100 cats");
+}
+
+#[sqlx::test]
+async fn cat_list_with_limit_0_returns_no_cats(db: PgPool) {
+    let app = TestApp::spawn(db).await;
+    let user = app.create_user("nico@test.com").await;
+    let token = app.token(&user);
+    seed_cats(&app, user.user_id, 3).await;
+
+    let response = list_cats_with_limit(&app, &token, 0).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers().get("X-Pagination-Limit").unwrap(), "0");
+    let body = response.json::<Vec<CatResponse>>().await.unwrap();
+    assert!(body.is_empty(), "Should return no cats");
+}
