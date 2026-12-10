@@ -14,6 +14,7 @@
 #
 # templateVersion: 12
 # toolchains: rust@stable
+# environment: 0ae02a962a5c
 # project: cmxhdgtuj2drlue2yvzxjp7jm
 # ============================================================================
 name: QuikPilot
@@ -73,6 +74,21 @@ jobs:
   quikpilot:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # QUIKTR-3271 - the Services of QuikPilot's Environment settings: throwaway containers for this job only, reached on localhost.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       # Handed to the launched package below, never echoed or written to a
       # file. None of these carry a secret: the package exchanges a GitHub
@@ -131,6 +147,8 @@ jobs:
         # QUIKTR-3343: only this step is given the job's read token (never the job, never a setup step or the repository's own setup action).
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          QUIKPILOT_ENV_NAMES: "DATABASE_URL"
+          DATABASE_URL: "postgres://postgres:postgres@localhost:5432/test"
         run: |
           npm install --prefix "$RUNNER_TEMP/quikpilot-runner" --no-save --no-audit --no-fund @quikit/quikpilot-runner@12.0.0-rc.153
           "$RUNNER_TEMP/quikpilot-runner/node_modules/.bin/quikpilot-runner"
